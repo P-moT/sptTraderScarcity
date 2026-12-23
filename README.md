@@ -25,7 +25,7 @@ Settings live in `config.json` in the mod folder. If you edit the file by hand i
 | `EnableScarcity` | `true` | Master switch for trader stock rolls. Off, traders go back to full stock at their next restock. |
 | `LogRolls` | `false` | Log every stock roll to the server console. |
 | `IncludeModdedTraders` | `true` | Whether traders added by other mods are affected. |
-| `Traders` | all `true` except `Fence` and `Ref` | Which base game traders are affected: Prapor, Therapist, Skier, Peacekeeper, Mechanic, Ragman, Jaeger, Fence and Ref. Lightkeeper, the BTR and the Storyteller never are. |
+| `Traders` | all `true` except `Fence` and `Ref` | Which base game traders are affected: Prapor, Therapist, Skier, Peacekeeper, Mechanic, Ragman, Jaeger, Fence and Ref. Lightkeeper, the BTR, the Storyteller and the other story characters never are. |
 | `ModdedTraders` | `{}` | Traders added by other mods, by trader id, each `true` or `false`. Any installed modded trader that isn't listed is added (as `true`) when the server starts. Only used while `IncludeModdedTraders` is on. |
 | `ExcludedItems` | `[]` | Item ids that are never made scarce at any trader. On the SIC page, items are added by searching their English name. |
 | `EnableRecipes` | `true` | Add the multi-option crafting recipes from `recipes.jsonc`. |
@@ -39,7 +39,7 @@ Each item category has three values: `InStockChance` is the chance (0 to 1) that
 
 ## Multi-option crafting
 
-Instead of dozens of near-identical recipes, each new recipe takes **any one of several inputs** and makes **any one of several outputs**. For example, the intermediate ammo press takes 1x Hawk *or* 1x Eagle *or* 3x Kite, and makes 150x 5.56 M855 *or* 70x 7.62x51 M80 *or* 60x 7.62x54R LPS, and so on.
+Instead of dozens of near-identical recipes, each new recipe takes **any one of several inputs** and makes **any one of several outputs**. For example, the intermediate ammo press takes 1x Hawk *or* 1x Eagle *or* 3x Kite, and makes 150x 5.56 M855 *or* 30x 7.62x51 M80 *or* 60x 7.62x54R LPS, and so on.
 
 | Recipe | Station | Time | Takes any one of | Makes any one of |
 | --- | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ Instead of dozens of near-identical recipes, each new recipe takes **any one of 
 
 Times in brackets are per-output overrides. Some recipes also need a tool, which is kept: Pliers (gunpowder and hardware salvage), Leatherman (intermediate press), Set of files "Master" (advanced press), Screwdriver (electronics salvage) and Toolset (heavy salvage).
 
-The ammo presses return at most 1.0x their input at handbook prices, so you spend gunpowder to choose your ammo, not to make a profit. Meds, food and salvage are more generous at roughly 1.0–1.6x, with the most valuable outputs taking longer to craft.
+The ammo presses return roughly 0.7–1.2x their input at handbook prices, so you spend gunpowder to choose your ammo, not to make a profit. Meds, food and salvage are more generous at roughly 1.0–1.6x, with the most valuable outputs taking longer to craft.
 
 ### Two parts
 - **Server** (`SPT_Runtime\user\mods\TraderScarcity`) - adds the recipes. Each option combination becomes a normal hideout recipe, so everything works without the client part, just as separate cards.

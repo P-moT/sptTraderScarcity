@@ -10,7 +10,8 @@ using EFT.Hideout;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
 
 namespace TraderScarcity.Client;
 
@@ -25,13 +26,26 @@ public class MergeSiblingsPatch : ModulePatch
     }
 
     [PatchPostfix]
-    public static void Postfix(ref IEnumerable<ProductionScheme> __result)
+    public static void Postfix(ref Il2CppSystem.Collections.Generic.IEnumerable<ProductionScheme> __result)
     {
         if (__result == null)
         {
             return;
         }
-        List<ProductionScheme> sorted = __result.ToList();
+        try
+        {
+            // The game's result re-sorts every time it's read, so hand back a finished list either way
+            List<ProductionScheme> merged = Merge(__result.ToManagedList());
+            __result = merged.ToIl2CppList().Cast<Il2CppSystem.Collections.Generic.IEnumerable<ProductionScheme>>();
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogError($"Failed to merge recipe options: {ex}");
+        }
+    }
+
+    private static List<ProductionScheme> Merge(List<ProductionScheme> sorted)
+    {
         Dictionary<string, (ProductionScheme Scheme, GroupRef Ref)> anchors = new Dictionary<string, (ProductionScheme, GroupRef)>();
         foreach (ProductionScheme scheme in sorted)
         {
@@ -43,8 +57,7 @@ public class MergeSiblingsPatch : ModulePatch
         }
         if (anchors.Count == 0)
         {
-            __result = sorted;
-            return;
+            return sorted;
         }
         List<ProductionScheme> merged = new List<ProductionScheme>(sorted.Count);
         HashSet<string> emitted = new HashSet<string>();
@@ -59,7 +72,7 @@ public class MergeSiblingsPatch : ModulePatch
                 merged.Add(anchors[groupRef.Group].Scheme);
             }
         }
-        __result = merged;
+        return merged;
     }
 }
 
@@ -69,16 +82,14 @@ public class ShowSelectedSiblingPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()
     {
-        return AccessTools.Method(typeof(ProduceView), nameof(ProduceView.Show),
-        [
-            typeof(ItemUiContext), typeof(InventoryController), typeof(ProductionScheme), typeof(ItemsProducerBase),
-            typeof(Action<string>), typeof(Action<string>), typeof(bool),
-        ]);
+        // The full overload, the only one with availableFavorites
+        return typeof(ProduceView).GetMethods()
+            .Single(method => method.Name == nameof(ProduceView.Show) && method.GetParameters().Any(parameter => parameter.Name == "availableFavorites"));
     }
 
     [PatchPrefix]
     public static void Prefix(ProduceView __instance, ItemUiContext itemUiContext, InventoryController inventoryController, ref ProductionScheme scheme,
-        ItemsProducerBase producer, Action<string> onStartProducing, Action<string> getProducedItems, bool availableFavorites)
+        ItemsProducerBase producer, Il2CppSystem.Action<string> onStartProducing, Il2CppSystem.Action<string> getProducedItems, bool availableFavorites)
     {
         try
         {
@@ -126,47 +137,43 @@ public class RefreshPickerPatch : ModulePatch
 
 // Favourites are stored per recipe, and each option of a multi-option recipe is its own recipe - so switching options
 // dropped the star. Treat the whole group as one: favourite if any option is, sorted by its best placed option.
-public class GroupFavoritePatch : ModulePatch
-{
-    protected override MethodBase GetTargetMethod()
-    {
-        return AccessTools.PropertyGetter(typeof(BaseHideoutScheme), nameof(BaseHideoutScheme.FavoriteScheme));
-    }
-
-    [PatchPostfix]
-    public static void Postfix(BaseHideoutScheme __instance, ref bool __result)
-    {
-        if (!__result && CraftGroups.GroupIds(__instance._id) is List<string> ids)
-        {
-            __result = ids.Any(id => PrefsUtils.TryGetFavoriteIndex(id, out _));
-        }
-    }
-}
-
+// This is the lookup under both FavoriteScheme and FavoriteIndex, which the game's compiler copied into their callers.
 public class GroupFavoriteIndexPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()
     {
-        return AccessTools.PropertyGetter(typeof(BaseHideoutScheme), nameof(BaseHideoutScheme.FavoriteIndex));
+        return AccessTools.Method(typeof(FavoriteSchemesStorage), nameof(FavoriteSchemesStorage.TryGetFavoriteIndex));
     }
 
     [PatchPostfix]
-    public static void Postfix(BaseHideoutScheme __instance, ref int __result)
+    public static void Postfix(string schemeId, ref int index, ref bool __result)
     {
-        if (CraftGroups.GroupIds(__instance._id) is List<string> ids)
+        try
         {
-            foreach (string id in ids)
+            if (!(CraftGroups.GroupIds(schemeId) is List<string> ids))
             {
-                if (PrefsUtils.TryGetFavoriteIndex(id, out int index) && index < __result)
+                return;
+            }
+            Il2CppSystem.Collections.Generic.List<string> favorites = FavoriteSchemesStorage._favoriteCrafts;
+            for (int i = 0; favorites != null && i < favorites.Count; i++)
+            {
+                if (ids.Contains(favorites[i]))
                 {
-                    __result = index;
+                    index = i;
+                    __result = true;
+                    return;
                 }
             }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogError($"Failed to look up a favourite recipe: {ex}");
         }
     }
 }
 
-// Starring or un-starring one option applies to every option of the recipe, so the stored state stays consistent too.
+// Un-starring removes the option on screen, but the stored one may be another option of the recipe - remove them all.
+// Starring needs nothing: storing one option is enough for the lookup above.
 public class GroupFavoriteSetPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()
@@ -177,37 +184,42 @@ public class GroupFavoriteSetPatch : ModulePatch
     [PatchPostfix]
     public static void Postfix(BaseHideoutScheme __instance, bool value)
     {
-        if (!(CraftGroups.GroupIds(__instance._id) is List<string> ids))
+        try
         {
-            return;
+            if (value || !(CraftGroups.GroupIds(__instance._id) is List<string> ids))
+            {
+                return;
+            }
+            foreach (string id in ids)
+            {
+                if (FavoriteSchemesStorage._favoriteCrafts.Contains(id))
+                {
+                    FavoriteSchemesStorage.DeleteFavoriteScheme(id);
+                }
+            }
         }
-        foreach (string id in ids)
+        catch (Exception ex)
         {
-            bool stored = PrefsUtils.TryGetFavoriteIndex(id, out _);
-            if (value && !stored)
-            {
-                PrefsUtils.AddFavoriteScheme(id);
-            }
-            else if (!value && stored)
-            {
-                PrefsUtils.DeleteFavoriteScheme(id);
-            }
+            Plugin.Log.LogError($"Failed to un-star a multi-option recipe: {ex}");
         }
     }
 }
 
-// The panel only refreshes cards whose recipe uses the changed item - checked against the anchor, which may not be the
-// sibling on screen. Refresh every card instead so have/need counts stay right.
+// The panel only refreshes cards whose recipe uses a changed item - checked against the anchor, which may not be the
+// sibling on screen. Always refresh multi-option cards instead, so have/need counts stay right.
 public class ItemChangedPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()
     {
-        return AccessTools.Method(typeof(ProductionPanel), nameof(ProductionPanel.ItemChangedHandler));
+        return AccessTools.Method(typeof(ProductionPanel), nameof(ProductionPanel.RequiresAnyOf));
     }
 
     [PatchPostfix]
-    public static void Postfix(ProductionPanel __instance)
+    public static void Postfix(BaseHideoutScheme scheme, ref bool __result)
     {
-        __instance.UpdateViews();
+        if (!__result && scheme != null)
+        {
+            __result = CraftGroups.TryGet(scheme._id, out _);
+        }
     }
 }

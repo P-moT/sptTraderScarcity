@@ -4,20 +4,20 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using EFT.Hideout;
-using Newtonsoft.Json;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace TraderScarcity.Client;
 
 // Position of a generated recipe in its multi-option recipe, as sent by the server.
 public class GroupRef
 {
-    public string Group;
-    public int Input;
-    public int Output;
+    public string Group { get; set; }
+    public int Input { get; set; }
+    public int Output { get; set; }
     // Optional "#RRGGBB" / "#RRGGBBAA" tile colour from recipes.jsonc
-    public string Color;
+    public string Color { get; set; }
 }
 
 // A sibling recipe and where it sits in its group.
@@ -36,6 +36,7 @@ public readonly struct Sibling
 internal static class CraftGroups
 {
     private const string Route = "/traderscarcity/craftgroups";
+    private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
 
     // recipe id -> group position. Null until fetched; empty if the server has no multi-option recipes.
     private static Dictionary<string, GroupRef> _byRecipe;
@@ -57,15 +58,16 @@ internal static class CraftGroups
     public static List<Sibling> Siblings(string group, ItemsProducerBase producer)
     {
         List<Sibling> siblings = new List<Sibling>();
-        if (producer?.Schemes == null || !Load())
+        if (producer?.Schemes == null || !Load() || !_byGroup.TryGetValue(group, out List<string> ids))
         {
             return siblings;
         }
-        foreach (BaseHideoutScheme scheme in producer.Schemes.Values)
+        // By id, not by going through the producer's recipes: every read from the game's side costs, and it has hundreds
+        foreach (string id in ids)
         {
-            if (scheme is ProductionScheme production && !production.locked && _byRecipe.TryGetValue(production._id, out GroupRef groupRef) && groupRef.Group == group)
+            if (producer.Schemes.TryGetValue(id, out BaseHideoutScheme scheme) && scheme?.TryCast<ProductionScheme>() is ProductionScheme production && !production.locked)
             {
-                siblings.Add(new Sibling(production, groupRef));
+                siblings.Add(new Sibling(production, _byRecipe[id]));
             }
         }
         return siblings.OrderBy(s => s.Ref.Input).ThenBy(s => s.Ref.Output).ToList();
@@ -91,7 +93,7 @@ internal static class CraftGroups
     // Whether two recipes are the same recipe or siblings of one multi-option recipe.
     public static bool SameGroup(BaseHideoutScheme a, BaseHideoutScheme b)
     {
-        return a == b || (a != null && b != null && TryGet(a._id, out GroupRef refA) && TryGet(b._id, out GroupRef refB) && refA.Group == refB.Group);
+        return a != null && b != null && (a._id == b._id || (TryGet(a._id, out GroupRef refA) && TryGet(b._id, out GroupRef refB) && refA.Group == refB.Group));
     }
 
     // Every recipe id in the group of this recipe, or null if it isn't in one.
@@ -128,7 +130,7 @@ internal static class CraftGroups
         try
         {
             string json = RequestHandler.GetJson(Route);
-            _byRecipe = JsonConvert.DeserializeObject<Dictionary<string, GroupRef>>(json) ?? new Dictionary<string, GroupRef>();
+            _byRecipe = JsonSerializer.Deserialize<Dictionary<string, GroupRef>>(json, JsonOptions) ?? new Dictionary<string, GroupRef>();
             _byRecipe = _byRecipe.Where(entry => entry.Value?.Group != null).ToDictionary(entry => entry.Key, entry => entry.Value);
             _byGroup = _byRecipe.GroupBy(entry => entry.Value.Group).ToDictionary(group => group.Key, group => group.Select(entry => entry.Key).ToList());
             Plugin.Log.LogInfo($"Loaded {_byRecipe.Count} multi-option recipe(s) from the server");

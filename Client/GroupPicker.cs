@@ -9,7 +9,8 @@ using EFT;
 using EFT.Hideout;
 using EFT.InventoryLogic;
 using EFT.UI;
-using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Il2Cpp;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -23,11 +24,12 @@ public class ShowArgs
     public readonly ItemUiContext ItemUiContext;
     public readonly InventoryController InventoryController;
     public readonly ItemsProducerBase Producer;
-    public readonly Action<string> OnStartProducing;
-    public readonly Action<string> GetProducedItems;
+    public readonly Il2CppSystem.Action<string> OnStartProducing;
+    public readonly Il2CppSystem.Action<string> GetProducedItems;
     public readonly bool AvailableFavorites;
 
-    public ShowArgs(ItemUiContext itemUiContext, InventoryController inventoryController, ItemsProducerBase producer, Action<string> onStartProducing, Action<string> getProducedItems, bool availableFavorites)
+    public ShowArgs(ItemUiContext itemUiContext, InventoryController inventoryController, ItemsProducerBase producer,
+        Il2CppSystem.Action<string> onStartProducing, Il2CppSystem.Action<string> getProducedItems, bool availableFavorites)
     {
         ItemUiContext = itemUiContext;
         InventoryController = inventoryController;
@@ -49,9 +51,6 @@ public class GroupPicker : MonoBehaviour
     private static readonly Color TextColor = new Color(0.86f, 0.84f, 0.76f);
     private static readonly Color LockedColor = new Color(0.5f, 0.5f, 0.5f);
 
-    private static readonly AccessTools.FieldRef<ProduceView, Action<ProductionScheme>> FavoriteHandler =
-        AccessTools.FieldRefAccess<ProduceView, Action<ProductionScheme>>("_onUpdateFavoriteSchemesList");
-
     private static readonly HashSet<GroupPicker> Live = new HashSet<GroupPicker>();
 
     private ProduceView _view;
@@ -65,8 +64,11 @@ public class GroupPicker : MonoBehaviour
 
     private bool _edges;
     private RectTransform _window;
-    private readonly Vector3[] _corners = new Vector3[4];
+    private readonly Il2CppStructArray<Vector3> _corners = new Il2CppStructArray<Vector3>(4); // Not a C# array: the game would fill in a copy of it
 
+    public GroupPicker(IntPtr pointer) : base(pointer)
+    {
+    }
 
     public static void Attach(ProduceView view, ShowArgs args, string group)
     {
@@ -89,9 +91,17 @@ public class GroupPicker : MonoBehaviour
     public static void Refresh(ProduceView view)
     {
         GroupPicker picker = Find(view);
-        if (picker != null)
+        if (picker == null)
+        {
+            return;
+        }
+        try
         {
             picker.RefreshState();
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogError($"Failed to refresh recipe options: {ex}");
         }
     }
 
@@ -110,18 +120,18 @@ public class GroupPicker : MonoBehaviour
 
     private static GroupPicker Create(ProduceView view)
     {
-        GameObject root = new GameObject(ObjectName, typeof(RectTransform));
-        root.transform.SetParent(view.transform, false);
+        RectTransform rect = Rect(ObjectName, view.transform);
+        GameObject root = rect.gameObject;
         root.AddComponent<LayoutElement>().ignoreLayout = true; // Float over the card, don't push its layout around
         // Lays the two panels out side by side in the Corner layout; next to the controls they position themselves
         Row(root, spacing: 6f, padding: new RectOffset(0, 0, 0, 0));
 
         GroupPicker picker = root.AddComponent<GroupPicker>();
         picker._view = view;
-        picker._rect = (RectTransform)root.transform;
+        picker._rect = rect;
         TMP_FontAsset font = view._productionStatus != null ? view._productionStatus.font : null;
-        picker._input = new Segment(root.transform, font, "Input", dir => picker.Cycle(input: true, dir));
-        picker._output = new Segment(root.transform, font, "Output", dir => picker.Cycle(input: false, dir));
+        picker._input = new Segment(rect, font, "Input", dir => picker.Cycle(input: true, dir));
+        picker._output = new Segment(rect, font, "Output", dir => picker.Cycle(input: false, dir));
         picker._input.Hover(() => picker.Describe(input: true));
         picker._output.Hover(() => picker.Describe(input: false));
         picker.ApplyLayout();
@@ -211,9 +221,16 @@ public class GroupPicker : MonoBehaviour
         ScrollRect scroll = view.GetComponentInParent<ScrollRect>(true);
         if (scroll != null)
         {
-            return scroll.viewport != null ? scroll.viewport : (RectTransform)scroll.transform;
+            return scroll.viewport != null ? scroll.viewport : scroll.GetComponent<RectTransform>();
         }
-        return (RectTransform)view.transform;
+        return view.GetComponent<RectTransform>();
+    }
+
+    internal static RectTransform Rect(string name, Transform parent)
+    {
+        RectTransform rect = new GameObject(name).AddComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        return rect;
     }
 
     private static HorizontalLayoutGroup Row(GameObject go, float spacing, RectOffset padding)
@@ -281,11 +298,11 @@ public class GroupPicker : MonoBehaviour
         try
         {
             // Close clears the favorite handler the panel subscribed - keep it, so starring a recipe still re-sorts the list
-            Action<ProductionScheme> favoriteHandler = FavoriteHandler(_view);
+            Il2CppSystem.Action<ProductionScheme> favoriteHandler = _view.OnUpdateFavoriteSchemesListField;
             ShowArgs args = _args;
             _view.Close();
             _view.Show(args.ItemUiContext, args.InventoryController, scheme, args.Producer, args.OnStartProducing, args.GetProducedItems, args.AvailableFavorites);
-            FavoriteHandler(_view) = favoriteHandler;
+            _view.OnUpdateFavoriteSchemesListField = favoriteHandler;
             // In Usable Crafting this card is the details pane - its grid tile should show the new output too
             UsableCraftingCompat.RefreshTile(_view, args);
         }
@@ -313,7 +330,7 @@ public class GroupPicker : MonoBehaviour
             ProductionScheme scheme = option.First().Scheme;
             bool selected = option.Key == (input ? current.Input : current.Output);
             string line = input
-                ? string.Join(" + ", scheme.RequiredItems.Select(item => $"{item.IntCount}x {item.ItemName}"))
+                ? string.Join(" + ", scheme.RequiredItems.ToManagedList().Select(item => $"{item.IntCount}x {item.ItemName}"))
                 : $"{scheme.count}x {(scheme.endProduct + " ShortName").Localized()}";
             text.Append('\n').Append(selected ? "<color=#c5c3b2>> " : "<color=#8a8a8a>   ").Append(line).Append("</color>");
         }
@@ -342,9 +359,7 @@ public class GroupPicker : MonoBehaviour
 
     private static TextMeshProUGUI Text(Transform parent, TMP_FontAsset font, string value)
     {
-        GameObject go = new GameObject("Text", typeof(RectTransform));
-        go.transform.SetParent(parent, false);
-        TextMeshProUGUI text = go.AddComponent<TextMeshProUGUI>();
+        TextMeshProUGUI text = Rect("Text", parent).gameObject.AddComponent<TextMeshProUGUI>();
         if (font != null)
         {
             text.font = font;
@@ -352,7 +367,7 @@ public class GroupPicker : MonoBehaviour
         text.text = value;
         text.color = TextColor;
         text.alignment = TextAlignmentOptions.Center;
-        text.enableWordWrapping = false;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
         text.raycastTarget = false;
         return text;
     }
@@ -371,12 +386,11 @@ public class GroupPicker : MonoBehaviour
         public Segment(Transform parent, TMP_FontAsset font, string name, Action<int> cycle)
         {
             _name = name;
-            GameObject panel = new GameObject(name, typeof(RectTransform));
-            panel.transform.SetParent(parent, false);
+            Panel = Rect(name, parent);
+            GameObject panel = Panel.gameObject;
             panel.AddComponent<Image>().color = Background;
             panel.AddComponent<LayoutElement>();
             Row(panel, spacing: 2f, padding: new RectOffset(4, 4, 2, 2));
-            Panel = (RectTransform)panel.transform;
             _previous = Arrow(Panel, font, "<", () => cycle(-1), out TextMeshProUGUI previousText);
             _label = Text(Panel, font, name);
             _label.raycastTarget = true; // for the tooltip
@@ -414,18 +428,17 @@ public class GroupPicker : MonoBehaviour
 
         private static Button Arrow(Transform parent, TMP_FontAsset font, string glyph, Action onClick, out TextMeshProUGUI text)
         {
-            GameObject go = new GameObject("Arrow", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
+            GameObject go = Rect("Arrow", parent).gameObject;
             Image image = go.AddComponent<Image>();
             image.color = ButtonColor;
             Button button = go.AddComponent<Button>();
             button.targetGraphic = image;
-            button.onClick.AddListener(() => onClick());
+            button.onClick.AddListener(onClick);
             LayoutElement layout = go.AddComponent<LayoutElement>();
             layout.minWidth = 18f;
             layout.minHeight = 18f;
             text = Text(go.transform, font, glyph);
-            RectTransform textRect = (RectTransform)text.transform;
+            RectTransform textRect = text.rectTransform;
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = Vector2.zero;
@@ -441,6 +454,10 @@ public class GroupPicker : MonoBehaviour
 
         // Only close the shared tooltip if we opened it
         private bool _showing;
+
+        public Tooltip(IntPtr pointer) : base(pointer)
+        {
+        }
 
         public void OnPointerEnter(PointerEventData eventData)
         {

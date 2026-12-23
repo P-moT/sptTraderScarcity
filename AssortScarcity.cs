@@ -37,12 +37,18 @@ public static class AssortScarcity
         [TraderID.MECHANIC] = "Mechanic", [TraderID.RAGMAN] = "Ragman", [TraderID.JAEGER] = "Jaeger", [TraderID.FENCE] = "Fence", [TraderID.REF] = "Ref",
     };
 
-    // Base game traders that are never rolled: Lightkeeper, the BTR driver and the Storyteller
+    // Base game traders that are never rolled: Lightkeeper, the BTR driver, the Storyteller and the ones 1.0 added for its story, which sell nothing
     private static readonly HashSet<MongoId> NeverRolled =
     [
         TraderID.LIGHTHOUSEKEEPER,
         "656f0f98d80a697f855d34b1", // BTR
         "6864e812f9fe664cb8b8e152", // Storyteller
+        "67f7af56c117b6140af2a607", // Player
+        "688246518448b05efd61d461", // Mr. Kerman
+        "688246958448b05efd61d462", // Voevoda
+        "68fe15910f29ba3fdbba9d54", // Taran
+        "68fe15990f29ba3fdbba9d55", // Radio station
+        "69e0d6cc77b63940375b9173", // Survivor
     ];
 
     // ExcludedItems as a set, rebuilt whenever the settings are swapped
@@ -69,7 +75,7 @@ public static class AssortScarcity
     public static bool IsModded(MongoId trader) =>
         !TraderNames.ContainsKey(trader) && !NeverRolled.Contains(trader);
 
-    // Re-roll stock for every root offer of a trader. Lightkeeper, the BTR and the Storyteller are left alone, and so are modded traders unless IncludeModdedTraders is on.
+    // Re-roll stock for every root offer of a trader. Traders in NeverRolled are left alone, and so are modded traders unless IncludeModdedTraders is on.
     // Fence is skipped here because his real stock is generated separately - see ApplyFence.
     public static void Apply(Trader trader, Dictionary<MongoId, TemplateItem> templates, ISptLogger<TraderScarcityLoader>? logger = null, ItemHelper? itemHelper = null)
     {

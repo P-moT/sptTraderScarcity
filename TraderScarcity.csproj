@@ -6,23 +6,24 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Library</OutputType>
-    <Version>0.3.3</Version>
+    <Version>1.0.0</Version>
     <!-- The two lines below will set the output path for the binaries -->
     <OutputPath>bin\$(Configuration)\$(ProjectName)\$(AssemblyName)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SPTarkov.Common" Version="4.1.2" />
-    <PackageReference Include="SPTarkov.DI" Version="4.1.2" />
-    <PackageReference Include="SPTarkov.Server.Core" Version="4.1.2" />
-    <PackageReference Include="SPTarkov.Reflection" Version="4.1.2" />
-    <PackageReference Include="SPTarkov.Server.Web" Version="4.1.2" />
+    <PackageReference Include="SPTushonka.Common" Version="5.0.0" />
+    <PackageReference Include="SPTushonka.DI" Version="5.0.0" />
+    <PackageReference Include="SPTushonka.Server.Core" Version="5.0.0" />
+    <PackageReference Include="SPTushonka.Reflection" Version="5.0.0" />
+    <PackageReference Include="SPTushonka.Server.Web" Version="5.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <None Update="config.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="recipes.jsonc" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="nuget.config" CopyToOutputDirectory="Never" />
   </ItemGroup>
 
   <!-- The client plugin is its own project (Client\TraderScarcity.Client.csproj) - keep its sources out of the server build -->

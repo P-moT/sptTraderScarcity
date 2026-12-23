@@ -50,12 +50,12 @@
                 { "Item": "590c5a7286f7747884343aea", "Count": 1 }      // Gunpowder "Kite"
             ],
             "OneOf": [
-                { "Item": "59e6920f86f77411d82aa167", "Count": 100 },   // 5.56x45mm FMJ
+                { "Item": "59e6920f86f77411d82aa167", "Count": 120 },   // 5.56x45mm FMJ
                 { "Item": "5e023e6e34d52a55c3304f71", "Count": 75 },    // 7.62x51mm TCW SP
                 { "Item": "56d59d3ad2720bdb418b4577", "Count": 200 },   // 9x19mm Pst gzh
                 { "Item": "5737207f24597760ff7b25f2", "Count": 200 },   // 9x18mm PM PSV
                 { "Item": "56dff3afd2720bba668b4567", "Count": 100 },   // 5.45x39mm PS gs
-                { "Item": "64b7af5a8532cf95ee0a0dbd", "Count": 90 },    // 7.62x39mm FMJ
+                { "Item": "64b7af5a8532cf95ee0a0dbd", "Count": 120 },   // 7.62x39mm FMJ
                 { "Item": "5d6e6806a4b936088465b17e", "Count": 60 }     // 12/70 8.5mm Magnum buckshot
             ]
         },
@@ -75,11 +75,11 @@
             ],
             "OneOf": [
                 { "Item": "54527a984bdc2d4e668b4567", "Count": 150 },   // 5.56x45mm M855
-                { "Item": "58dd3ad986f77403051cba8f", "Count": 70 },    // 7.62x51mm M80
+                { "Item": "58dd3ad986f77403051cba8f", "Count": 30 },    // 7.62x51mm M80
                 { "Item": "5887431f2459777e1612938f", "Count": 60 },    // 7.62x54mm R LPS gzh
                 { "Item": "619636be6db0f2477964e710", "Count": 75 },    // .300 Blackout M62 Tracer
                 { "Item": "5c0d668f86f7747ccb7f13b2", "Count": 70 },    // 9x39mm SPP gs
-                { "Item": "5ba2678ad4351e44f824b344", "Count": 75 }    // 4.6x30mm FMJ SX
+                { "Item": "5ba2678ad4351e44f824b344", "Count": 60 }    // 4.6x30mm FMJ SX
             ]
         },
         {
@@ -100,15 +100,15 @@
                 { "Item": "5d6fc87386f77449db3db94e", "Count": 2 }      // Gunpowder "Hawk"
             ],
             "OneOf": [
-                { "Item": "54527ac44bdc2d36668b4567", "Count": 90 },    // 5.56x45mm M855A1
+                { "Item": "54527ac44bdc2d36668b4567", "Count": 60 },    // 5.56x45mm M855A1
                 { "Item": "59e690b686f7746c9f75e848", "Count": 50 },    // 5.56x45mm M995
                 { "Item": "59e0d99486f7744a32234762", "Count": 55 },    // 7.62x39mm BP gzh
-                { "Item": "6768c25aa7b238f14a08d3f6", "Count": 50 },    // 7.62x51mm M80A1
+                { "Item": "6768c25aa7b238f14a08d3f6", "Count": 40 },    // 7.62x51mm M80A1
                 { "Item": "59e77a2386f7742ee578960a", "Count": 65 },    // 7.62x54mm R PS gzh
                 { "Item": "560d61e84bdc2da74d8b4571", "Count": 45 },    // 7.62x54mm R SNB gzh
                 { "Item": "5fd20ff893a8961fc660a954", "Count": 70 },    // .300 Blackout AP
-                { "Item": "5c0d688c86f77413ae3407b2", "Count": 45 },    // 9x39mm BP gs
-                { "Item": "5ba26835d4351e0035628ff5", "Count": 85 }     // 4.6x30mm AP SX
+                { "Item": "5c0d688c86f77413ae3407b2", "Count": 30 },    // 9x39mm BP gs
+                { "Item": "5ba26835d4351e0035628ff5", "Count": 60 }     // 4.6x30mm AP SX
             ]
         },
 

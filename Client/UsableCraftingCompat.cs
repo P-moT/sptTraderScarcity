@@ -10,7 +10,8 @@ using EFT.Hideout;
 using EFT.UI;
 using EFT.UI.DragAndDrop;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace TraderScarcity.Client;
@@ -19,6 +20,7 @@ namespace TraderScarcity.Client;
 // Its tiles are built from the merged list's anchor recipe, so without this they'd always show the first output and
 // miss producing / ready highlights for the other options. It's a soft dependency, so everything here goes through
 // reflection and is only switched on when it's installed.
+// Usable Crafting has no SPT 5.0 version yet. This is the 4.1 code carried over, so check it against the real thing when there is one.
 internal static class UsableCraftingCompat
 {
     private static Type _gridType;
@@ -29,8 +31,6 @@ internal static class UsableCraftingCompat
     private static MethodInfo _tileFactoryClose;
 
     private const string BadgeName = "TraderScarcityBadge";
-    private static readonly AccessTools.FieldRef<ItemView, Color> BackgroundColor = AccessTools.FieldRefAccess<ItemView, Color>("BackgroundColor");
-    private static readonly AccessTools.FieldRef<ItemView, Color> OriginalBackgroundColor = AccessTools.FieldRefAccess<ItemView, Color>("OriginalBackgroundColor");
 
     public static bool Available => _gridType != null;
 
@@ -49,13 +49,13 @@ internal static class UsableCraftingCompat
         }
         _tileUpdateInfo = AccessTools.Method(tileType, "UpdateInfo");
         _tileFactoryClose = AccessTools.Method(_tileFactoryType, "Close");
-        new TileShowsSelectedSiblingPatch().Enable();
-        new RestoreSelectionPatch().Enable();
-        new FavoriteLookupPatch().Enable();
+        Plugin.Enable(new TileShowsSelectedSiblingPatch(), "Usable Crafting's tiles always show a recipe's first option");
+        Plugin.Enable(new RestoreSelectionPatch(), "Usable Crafting may forget the selected recipe");
+        Plugin.Enable(new FavoriteLookupPatch(), "starring a recipe may not update its Usable Crafting tile");
         if (_tileUpdateInfo != null && _tileFactoryClose != null)
         {
-            new TileTintPatch().Enable();
-            new TileMarkerCleanupPatch().Enable();
+            Plugin.Enable(new TileTintPatch(), "Usable Crafting's tiles aren't tinted");
+            Plugin.Enable(new TileMarkerCleanupPatch(), "Usable Crafting's tiles may keep an old badge");
         }
         Plugin.Log.LogInfo("Usable Crafting found - its tiles will follow the picked recipe option");
     }
@@ -69,7 +69,7 @@ internal static class UsableCraftingCompat
         }
         try
         {
-            Component grid = detailsView.GetComponentsInParent<Component>(true).FirstOrDefault(component => component != null && component.GetType() == _gridType);
+            object grid = detailsView.GetComponentsInParent<Component>(true).FirstOrDefault(component => component != null && component.GetType() == _gridType);
             if (grid == null || detailsView.Scheme == null)
             {
                 return;
@@ -81,7 +81,8 @@ internal static class UsableCraftingCompat
             }
             // Tiles are keyed by the anchor recipe - find the one in the same group as the recipe now in the pane
             object key = views.Keys.Cast<BaseHideoutScheme>().FirstOrDefault(scheme => CraftGroups.SameGroup(scheme, detailsView.Scheme));
-            if (!(key is ProductionScheme anchor) || !(views[key] is Component factory))
+            object factory = key == null ? null : views[key];
+            if (!(key is ProductionScheme anchor) || factory == null)
             {
                 return;
             }
@@ -163,8 +164,8 @@ internal static class UsableCraftingCompat
             return;
         }
 
-        GameObject badge = new GameObject(BadgeName, typeof(RectTransform));
-        badge.transform.SetParent(tile.transform, false);
+        RectTransform rect = GroupPicker.Rect(BadgeName, tile.transform);
+        GameObject badge = rect.gameObject;
         badge.AddComponent<UnityEngine.UI.LayoutElement>().ignoreLayout = true;
         UnityEngine.UI.Image background = badge.AddComponent<UnityEngine.UI.Image>();
         background.color = new Color(0f, 0f, 0f, 0.75f);
@@ -176,15 +177,12 @@ internal static class UsableCraftingCompat
         UnityEngine.UI.ContentSizeFitter fitter = badge.AddComponent<UnityEngine.UI.ContentSizeFitter>();
         fitter.horizontalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
         fitter.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
-        RectTransform rect = (RectTransform)badge.transform;
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.zero;
         rect.pivot = Vector2.zero;
         rect.anchoredPosition = new Vector2(2f, 2f);
 
-        GameObject textObject = new GameObject("Text", typeof(RectTransform));
-        textObject.transform.SetParent(badge.transform, false);
-        TMPro.TextMeshProUGUI text = textObject.AddComponent<TMPro.TextMeshProUGUI>();
+        TMPro.TextMeshProUGUI text = GroupPicker.Rect("Text", rect).gameObject.AddComponent<TMPro.TextMeshProUGUI>();
         TMPro.TextMeshProUGUI existing = tile.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true).FirstOrDefault(t => t != text);
         if (existing != null)
         {
@@ -194,7 +192,7 @@ internal static class UsableCraftingCompat
         text.fontSize = 11;
         Color accent = TintFor(groupRef);
         text.color = new Color(Mathf.Lerp(accent.r, 1f, 0.5f), Mathf.Lerp(accent.g, 1f, 0.5f), Mathf.Lerp(accent.b, 1f, 0.5f), 1f);
-        text.enableWordWrapping = false;
+        text.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
         text.raycastTarget = false;
     }
 
@@ -237,9 +235,9 @@ internal static class UsableCraftingCompat
             {
                 return;
             }
-            if (BackgroundColor(__instance) == OriginalBackgroundColor(__instance))
+            if (__instance.BackgroundColor == __instance.OriginalBackgroundColor)
             {
-                BackgroundColor(__instance) = TintFor(groupRef);
+                __instance.BackgroundColor = TintFor(groupRef);
                 __instance.UpdateColor();
             }
         }
@@ -266,16 +264,21 @@ internal static class UsableCraftingCompat
         protected override MethodBase GetTargetMethod() => AccessTools.Method(_gridType, "Show");
 
         [PatchPrefix]
-        public static void Prefix(IEnumerable<ProductionScheme> items, object state)
+        public static void Prefix(Il2CppSystem.Collections.Generic.IEnumerable<ProductionScheme> items, object state)
         {
             if (items == null || state == null)
             {
                 return;
             }
             Traverse selectedField = Traverse.Create(state).Field("SelectedScheme");
-            if (selectedField.GetValue() is ProductionScheme selected && !items.Contains(selected))
+            if (!(selectedField.GetValue() is ProductionScheme selected))
             {
-                ProductionScheme anchor = items.FirstOrDefault(item => CraftGroups.SameGroup(item, selected));
+                return;
+            }
+            List<ProductionScheme> shown = items.ToManagedList();
+            if (shown.All(item => item._id != selected._id))
+            {
+                ProductionScheme anchor = shown.FirstOrDefault(item => CraftGroups.SameGroup(item, selected));
                 if (anchor != null)
                 {
                     selectedField.SetValue(anchor);
