@@ -304,7 +304,7 @@ public class GroupPicker : MonoBehaviour
             _view.Show(args.ItemUiContext, args.InventoryController, scheme, args.Producer, args.OnStartProducing, args.GetProducedItems, args.AvailableFavorites);
             _view.OnUpdateFavoriteSchemesListField = favoriteHandler;
             // In Usable Crafting this card is the details pane - its grid tile should show the new output too
-            UsableCraftingCompat.RefreshTile(_view, args);
+            UsableCraftingCompat.RefreshTile(_view);
         }
         catch (Exception ex)
         {

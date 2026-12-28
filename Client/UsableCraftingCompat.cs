@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using BepInEx;
+using BepInEx.Unity.IL2CPP;
 using EFT.Hideout;
+using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.DragAndDrop;
 using HarmonyLib;
-using SPTushonka.Reflection.Il2Cpp;
+using Il2CppInterop.Runtime;
 using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
@@ -20,91 +22,81 @@ namespace TraderScarcity.Client;
 // Its tiles are built from the merged list's anchor recipe, so without this they'd always show the first output and
 // miss producing / ready highlights for the other options. It's a soft dependency, so everything here goes through
 // reflection and is only switched on when it's installed.
-// Usable Crafting has no SPT 5.0 version yet. This is the 4.1 code carried over, so check it against the real thing when there is one.
+// Written against Usable Crafting 1.4.1 (SPT 5.0): https://gitlab.com/DeadLauncher/spt-usable-crafting
 internal static class UsableCraftingCompat
 {
+    private const string PluginGuid = "com.deadlauncher.usablecrafting";
+    private const string BadgeName = "TraderScarcityBadge";
+
     private static Type _gridType;
     private static Type _tileFactoryType;
+    private static Type _tileType;
     private static MethodInfo _tileFactoryShow;
-    private static MethodInfo _tileSelect;
-    private static MethodInfo _tileUpdateInfo;
-    private static MethodInfo _tileFactoryClose;
-
-    private const string BadgeName = "TraderScarcityBadge";
 
     public static bool Available => _gridType != null;
 
     public static void Enable()
     {
-        _gridType = AccessTools.TypeByName("UsableCrafting.Views.GridProduceView");
-        _tileFactoryType = AccessTools.TypeByName("UsableCrafting.Views.SimpleHideoutItemViewFactory");
-        Type tileType = AccessTools.TypeByName("UsableCrafting.Views.SimpleHideoutItemView");
-        _tileFactoryShow = _tileFactoryType == null ? null : AccessTools.Method(_tileFactoryType, "Show");
-        _tileSelect = tileType == null ? null : AccessTools.Method(tileType, "Select");
-        if (_gridType == null || _tileFactoryShow == null || _tileSelect == null
-            || AccessTools.Method(_gridType, "Show") == null || AccessTools.Method(_gridType, "OnFavoriteUpdateHandler") == null)
+        if (!IL2CPPChainloader.Instance.Plugins.TryGetValue(PluginGuid, out PluginInfo plugin) || plugin.Instance == null)
         {
-            _gridType = null;
             return;
         }
-        _tileUpdateInfo = AccessTools.Method(tileType, "UpdateInfo");
-        _tileFactoryClose = AccessTools.Method(_tileFactoryType, "Close");
+        Assembly assembly = plugin.Instance.GetType().Assembly;
+        Type gridType = assembly.GetType("UsableCrafting.Client.Views.GridProduceView");
+        _tileFactoryType = assembly.GetType("UsableCrafting.Client.Views.SimpleHideoutItemViewFactory");
+        _tileType = assembly.GetType("UsableCrafting.Client.Views.SimpleHideoutItemView");
+        _tileFactoryShow = _tileFactoryType == null ? null : AccessTools.DeclaredMethod(_tileFactoryType, "Show");
+        if (gridType == null || _tileType == null || _tileFactoryShow == null)
+        {
+            Plugin.Log.LogWarning($"Usable Crafting {plugin.Metadata.Version} isn't laid out as expected, so its tiles won't be tinted, badged or follow the picked recipe option");
+            return;
+        }
+        _gridType = gridType;
+        Plugin.Log.LogInfo("UsableCrafting found - Loading compat layer");
         Plugin.Enable(new TileShowsSelectedSiblingPatch(), "Usable Crafting's tiles always show a recipe's first option");
         Plugin.Enable(new RestoreSelectionPatch(), "Usable Crafting may forget the selected recipe");
         Plugin.Enable(new FavoriteLookupPatch(), "starring a recipe may not update its Usable Crafting tile");
-        if (_tileUpdateInfo != null && _tileFactoryClose != null)
-        {
-            Plugin.Enable(new TileTintPatch(), "Usable Crafting's tiles aren't tinted");
-            Plugin.Enable(new TileMarkerCleanupPatch(), "Usable Crafting's tiles may keep an old badge");
-        }
-        Plugin.Log.LogInfo("Usable Crafting found - its tiles will follow the picked recipe option");
+        Plugin.Enable(new TileTintPatch(), "Usable Crafting's tiles aren't tinted");
+        Plugin.Enable(new TileMarkerCleanupPatch(), "Usable Crafting's tiles may keep an old badge");
     }
 
     // After the details pane switches option, rebuild that recipe's tile so it shows the new output.
-    public static void RefreshTile(ProduceView detailsView, ShowArgs args)
+    public static void RefreshTile(ProduceView detailsView)
     {
-        if (!Available || detailsView == null)
+        if (!Available || detailsView == null || detailsView.Scheme == null)
         {
             return;
         }
         try
         {
-            object grid = detailsView.GetComponentsInParent<Component>(true).FirstOrDefault(component => component != null && component.GetType() == _gridType);
-            if (grid == null || detailsView.Scheme == null)
+            // The details pane sits directly under the grid. A vanilla card has no grid above it
+            object grid = detailsView.transform.parent?.GetComponent(Il2CppType.From(_gridType));
+            if (grid == null)
             {
                 return;
             }
             Traverse gridFields = Traverse.Create(grid);
-            if (!(gridFields.Field("Views").GetValue() is IDictionary views))
+            object factory = gridFields.Property("SelectedView").GetValue();
+            if (factory == null)
             {
                 return;
             }
-            // Tiles are keyed by the anchor recipe - find the one in the same group as the recipe now in the pane
-            object key = views.Keys.Cast<BaseHideoutScheme>().FirstOrDefault(scheme => CraftGroups.SameGroup(scheme, detailsView.Scheme));
-            object factory = key == null ? null : views[key];
-            if (!(key is ProductionScheme anchor) || factory == null)
+            Traverse factoryFields = Traverse.Create(factory);
+            if (!CraftGroups.SameGroup(factoryFields.Field("scheme").GetValue() as ProductionScheme, detailsView.Scheme))
             {
                 return;
             }
-            Traverse oldTile = Traverse.Create(Traverse.Create(factory).Field("view").GetValue());
-            if (oldTile.GetValue() == null)
+            gridFields.Field("SelectedScheme").SetValue(detailsView.Scheme); // Remembered for the next visit
+            Traverse tileField = factoryFields.Field("View");
+            if (!(tileField.GetValue() is ItemView oldTile))
             {
-                return;
+                return; // Tiles load a few at a time. This one isn't built yet, and picks the right option when it is
             }
-            // Show rebuilds the tile (our prefix swaps in the picked sibling); the old one is released, so the grid mustn't
-            // try to deselect it. Selecting the new tile makes it the grid's selection again and re-shows the pane.
-            gridFields.Field("SelectedView").SetValue(null);
-            _tileFactoryShow.Invoke(factory,
-            [
-                args.ItemUiContext, args.InventoryController, anchor,
-                oldTile.Field("Producer").GetValue(), oldTile.Field("OnStartProducing").GetValue(), oldTile.Field("GetProducedItems").GetValue(),
-                oldTile.Field("AvailableFavorites").GetValue(), oldTile.Field("OnClickAction").GetValue(),
-            ]);
-            object newTile = Traverse.Create(factory).Field("view").GetValue();
-            if (newTile != null)
-            {
-                _tileSelect.Invoke(newTile, [false]);
-            }
+            // Swap only the tile: the factory's own Close would also hide its cell in the grid
+            RemoveBadge(oldTile);
+            oldTile.Kill();
+            tileField.SetValue(null);
+            _tileFactoryShow.Invoke(factory, [true]); // true: drawn as the selected tile
         }
         catch (Exception ex)
         {
@@ -113,25 +105,32 @@ internal static class UsableCraftingCompat
     }
 
     // Build each tile from the sibling that matters - so its icon, count and producing / ready highlights are for the
-    // option actually being crafted or picked, not the first one.
+    // option actually being crafted or picked, not the first one. ___ parameters are the tile factory's own fields.
     public class TileShowsSelectedSiblingPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() => _tileFactoryShow;
 
         [PatchPrefix]
-        public static void Prefix(ref ProductionScheme scheme, ItemsProducerBase producer)
-        {
-            scheme = CraftGroups.Effective(scheme, producer);
-        }
-
-        [PatchPostfix]
-        public static void Postfix(object __instance, ItemsProducerBase producer)
+        public static void Prefix(ref ProductionScheme ___scheme, ItemsProducerBase ___producer)
         {
             try
             {
-                if (Traverse.Create(__instance).Field("view").GetValue() is ItemView tile)
+                ___scheme = CraftGroups.Effective(___scheme, ___producer);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogError($"Failed to pick recipe option for Usable Crafting tile: {ex}");
+            }
+        }
+
+        [PatchPostfix]
+        public static void Postfix(ItemView ___View, ItemsProducerBase ___producer)
+        {
+            try
+            {
+                if (___View != null)
                 {
-                    ApplyBadge(tile, producer);
+                    ApplyBadge(___View, ___producer);
                 }
             }
             catch (Exception ex)
@@ -226,7 +225,7 @@ internal static class UsableCraftingCompat
     // Tint multi-option recipes whenever it left the normal colour in place.
     public class TileTintPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() => _tileUpdateInfo;
+        protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(_tileType, "UpdateInfo");
 
         [PatchPostfix]
         public static void Postfix(ItemView __instance)
@@ -245,15 +244,12 @@ internal static class UsableCraftingCompat
 
     public class TileMarkerCleanupPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() => _tileFactoryClose;
+        protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(_tileFactoryType, "Close");
 
         [PatchPrefix]
-        public static void Prefix(object __instance)
+        public static void Prefix(ItemView ___View)
         {
-            if (Traverse.Create(__instance).Field("view").GetValue() is ItemView tile)
-            {
-                RemoveBadge(tile);
-            }
+            RemoveBadge(___View);
         }
     }
 
@@ -261,10 +257,10 @@ internal static class UsableCraftingCompat
     // only holds anchors. If a sibling was selected, point it at its group's anchor so the selection comes back.
     public class RestoreSelectionPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() => AccessTools.Method(_gridType, "Show");
+        protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(_gridType, "Show");
 
         [PatchPrefix]
-        public static void Prefix(Il2CppSystem.Collections.Generic.IEnumerable<ProductionScheme> items, object state)
+        public static void Prefix(IEnumerable<ProductionScheme> items, object state)
         {
             if (items == null || state == null)
             {
@@ -275,7 +271,7 @@ internal static class UsableCraftingCompat
             {
                 return;
             }
-            List<ProductionScheme> shown = items.ToManagedList();
+            List<ProductionScheme> shown = items.ToList();
             if (shown.All(item => item._id != selected._id))
             {
                 ProductionScheme anchor = shown.FirstOrDefault(item => CraftGroups.SameGroup(item, selected));
@@ -290,20 +286,17 @@ internal static class UsableCraftingCompat
     // Starring a recipe in the details pane looks its tile up by recipe - a sibling isn't a key, the anchor is.
     public class FavoriteLookupPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() => AccessTools.Method(_gridType, "OnFavoriteUpdateHandler");
+        protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(_gridType, "OnFavoriteUpdateHandler");
 
         [PatchPrefix]
-        public static void Prefix(object __instance, ref ProductionScheme scheme)
+        public static void Prefix(ref ProductionScheme scheme, Dictionary<Item, ProductionScheme> ___ItemsToSchemes)
         {
-            if (!(Traverse.Create(__instance).Field("Views").GetValue() is Dictionary<BaseHideoutScheme, IProduceView> views) || scheme == null || views.ContainsKey(scheme))
+            if (scheme == null || !CraftGroups.TryGet(scheme._id, out _))
             {
                 return;
             }
             ProductionScheme current = scheme;
-            if (views.Keys.FirstOrDefault(key => CraftGroups.SameGroup(key, current)) is ProductionScheme anchor)
-            {
-                scheme = anchor;
-            }
+            scheme = ___ItemsToSchemes.Values.FirstOrDefault(shown => CraftGroups.SameGroup(shown, current)) ?? scheme;
         }
     }
 }

@@ -21,7 +21,7 @@ public enum PickerLayout
 // Client half of multi-option crafting.
 // The server expands each multi-option recipe into sibling recipes (one per input x output). This plugin folds the
 // siblings back into one card and adds input/output pickers to it. Pure UI - every craft is a real server recipe.
-[BepInPlugin("com.pmot.traderscarcity", "TraderScarcity Crafting", "1.0.0")]
+[BepInPlugin("com.pmot.traderscarcity", "TraderScarcity Crafting", "1.0.1")]
 [BepInDependency("com.sptushonka.core", "5.0.0")]
 [BepInDependency("com.deadlauncher.usablecrafting", BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BasePlugin
@@ -55,6 +55,10 @@ public class Plugin : BasePlugin
         PickerOffset.SettingChanged += (_, _) => GroupPicker.RefreshAllLayouts();
         PickerFontSize.SettingChanged += (_, _) => GroupPicker.RefreshAllLayouts();
 
+        // First, so its log line sits right under BepInEx's "Loading [TraderScarcity Crafting]".
+        // Usable Crafting loads before us (soft dependency), so its types are already there
+        UsableCraftingCompat.Enable();
+
         // Merging hides every option but one, so it's only safe once the pickers that reach the others are in
         if (Enable(new ShowSelectedSiblingPatch(), "recipe options stay on separate cards")
             && Enable(new RefreshPickerPatch(), "recipe options stay on separate cards"))
@@ -64,7 +68,6 @@ public class Plugin : BasePlugin
         Enable(new ItemChangedPatch(), "have/need counts on multi-option recipes may be out of date until the station is reopened");
         Enable(new GroupFavoriteIndexPatch(), "favourites apply to one option of a recipe instead of all of them");
         Enable(new GroupFavoriteSetPatch(), "un-starring a multi-option recipe may need the option that was starred");
-        UsableCraftingCompat.Enable(); // Loaded before us (soft dependency), so its types are already there
     }
 
     // One at a time, so a method a game update moved costs its own feature and not the rest
